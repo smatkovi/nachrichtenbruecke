@@ -14,6 +14,10 @@ use crate::{
     STATUS_VERBINDET, STATUS_VERBUNDEN,
 };
 
+/// Channel_Text_Send_Error: 0 ist unbekannt, 1 heisst "offline".
+const FEHLER_UNBEKANNT: u32 = 0;
+const FEHLER_OFFLINE: u32 = 1;
+
 pub struct Lauf {
     pub bus: zbus::Connection,
     pub z: GeteilterZustand,
@@ -227,10 +231,40 @@ impl Lauf {
                             }
                         }
                         Some(Auftrag::Senden { griff, an, text }) => {
-                            if let Some(h) = &hintergrund {
-                                match h.senden(&an, &text).await {
+                            match &hintergrund {
+                                Some(h) => match h.senden(&an, &text).await {
                                     Ok(()) => self.gesendet_melden(griff, &text).await,
-                                    Err(e) => eprintln!("{protokoll}: Senden: {e}"),
+                                    Err(e) => {
+                                        eprintln!("{protokoll}: Senden: {e}");
+                                        self.senden_gescheitert(
+                                            griff,
+                                            &text,
+                                            FEHLER_UNBEKANNT,
+                                            &e,
+                                        )
+                                        .await;
+                                    }
+                                },
+                                // Ohne Draht ging die Antwort bisher
+                                // lautlos verloren: der Kanal nimmt sie
+                                // an, die Schleife wirft sie weg, und in
+                                // der Nachrichten-App steht nichts --
+                                // kein Eintrag, kein Fehler. Wer am
+                                // Geraet einem WhatsApp-Kontakt
+                                // antwortete, waehrend das Konto nicht
+                                // verbunden war, sah also nur, dass das
+                                // Tippen nichts bewirkt.
+                                None => {
+                                    eprintln!(
+                                        "{protokoll}: Senden an {an} nicht moeglich -- kein Draht"
+                                    );
+                                    self.senden_gescheitert(
+                                        griff,
+                                        &text,
+                                        FEHLER_OFFLINE,
+                                        "nicht verbunden",
+                                    )
+                                    .await;
                                 }
                             }
                         }
@@ -505,6 +539,46 @@ impl Lauf {
             .unwrap_or(0) as u32;
         if let Ok(emitter) = SignalEmitter::new(&self.bus, pfad) {
             let _ = Text::sent(&emitter, zeit, 0, text).await;
+        }
+    }
+
+    /// Sagt es, wenn eine Antwort nicht hinausgegangen ist.
+    ///
+    /// Zweimal, denn eines allein genuegt hier nicht: `SendError` ist der
+    /// Weg, den Telepathy vorsieht, und die Nachrichten-App bekommt ihn
+    /// auf demselben Kanal, auf dem sie `Send` gerufen hat. Weil auf
+    /// Harmattan aber commhistory-daemon keinen Kanal annimmt (siehe
+    /// meldung.rs), kann es sein, dass niemand das Signal auswertet --
+    /// darum zusaetzlich ein Banner, derselbe Weg wie bei einer neuen
+    /// Nachricht.
+    async fn senden_gescheitert(&mut self, griff: u32, text: &str, fehler: u32, grund: &str) {
+        let Some(pfad) = self.z.lock().await.kanaele.get(&griff).cloned() else {
+            return;
+        };
+        let zeit = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0) as u32;
+        if let Ok(emitter) = SignalEmitter::new(&self.bus, pfad.clone()) {
+            let _ = Text::send_error(&emitter, fehler, zeit, 0, text).await;
+        }
+        let (kennung, schild) = match self.kanalzustaende.get(&griff) {
+            Some(kz) => {
+                let k = kz.lock().await;
+                (k.kennung.clone(), k.schild.clone())
+            }
+            None => return,
+        };
+        if let Some(m) = self.melder.as_mut() {
+            let kurz: String = text.chars().take(60).collect();
+            m.melden(
+                &kennung,
+                &schild,
+                "",
+                &format!("Nicht gesendet ({grund}): {kurz}"),
+                &pfad,
+            )
+            .await;
         }
     }
 
