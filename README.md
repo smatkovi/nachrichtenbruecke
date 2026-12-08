@@ -153,3 +153,30 @@ dann neu, das laufende Programm nicht. Also erst ersetzen, dann über die
 `/proc/*/exe`-Verweise suchen und beenden; ein `(deleted)` dahinter
 verrät das alte Inode. Gestartet wird nichts von Hand: das Skript
 aktiviert den Busnamen, damit die Konten wieder verbinden.
+
+## Paket
+
+```sh
+tools/build.sh                 # Binaerdatei (Cross-Build ueber arch)
+tools/build-deb.sh             # build/bruecke_<fassung>_armel.deb
+```
+
+Auf dem Geraet **mit `aegis-dpkg -i`** einspielen, nicht mit `dpkg -i`:
+aus einem gewoehnlich installierten Paket laesst aegis nichts starten.
+Danach einmal in der Benutzersitzung:
+
+```sh
+/opt/bruecke/konten-umstellen.sh          # nur WhatsApp
+/opt/bruecke/konten-umstellen.sh telegram # oder was sonst
+```
+
+Das Skript biegt die Dienstvorlage `/usr/share/accounts/services/<dienst>.service`
+von pybridge auf `bruecke` um — **nicht** `manager=` im Keyfile, denn die
+Vorlage schlaegt es. Zeigt sie auf pybridge, fordert Mission Control die
+Verbindung dort an, pybridge meldet seine Kanaele unter seinem fest
+eingebauten Konto `pybridge/whatsapp/WhatsApp0` an, und das gibt es nicht
+mehr: empfangen geht, antworten nicht.
+
+`whatsapp.service` selbst liegt dem Paket nur als Vorlage bei
+(`/opt/bruecke/whatsapp.service.bruecke`) — die Datei im System gehoert
+dem Paket `harbour-whatsapp`, und zwei Pakete duerfen sich keine teilen.
