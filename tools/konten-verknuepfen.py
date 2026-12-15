@@ -192,8 +192,17 @@ def main(wirklich, echt=True):
                           (konto, svc, schluessel, typ, wert))
             print("%-44s angelegt als Zeile %d" % (name, konto))
         else:
-            c.execute("update Settings set value=? "
-                      "where account=? and key='tmc-uid'", (name, waise))
+            cur = c.execute("update Settings set value=? "
+                            "where account=? and key='tmc-uid'", (name, waise))
+            if cur.rowcount == 0:
+                # the row never had a link (seen on the N9's Briar rows):
+                # add it, an update alone changes nothing
+                for schluessel, typ, wert in (("tmc-uid", "s", name),
+                                              ("enabled", "b", "1")):
+                    c.execute("insert into Settings "
+                              "(account, service, key, type, value) "
+                              "values (?, ?, ?, ?, ?)",
+                              (waise, dienst, schluessel, typ, wert))
             c.execute("update Settings set value='1' "
                       "where account=? and key='enabled' and service<>0",
                       (waise,))
