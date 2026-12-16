@@ -43,6 +43,7 @@ import sys
 import time
 
 import dbus
+from xml.dom import minidom
 
 DB = os.path.expanduser("~/.accounts/accounts.db")
 VORSATZ = "/org/freedesktop/Telepathy/Account/"
@@ -92,6 +93,24 @@ def konten_von_telepathy():
         if len(teile) == 3:
             raus.append((name, teile[1]))
     return raus
+
+
+def anbieter_kaputt(protokoll):
+    """The provider file of a protocol, if it is not valid XML.
+
+    A row in accounts.db makes Contacts and Phone read the provider file
+    of its account at start; with broken XML they crash (segfault after
+    "Extra content at the end of the document"). pybridge's
+    telegram.provider and matrix.provider end in a stray "XMLEOF" line.
+    """
+    pfad = "/usr/share/accounts/providers/%s.provider" % protokoll
+    if not os.path.exists(pfad):
+        return None
+    try:
+        minidom.parse(pfad)
+    except Exception:
+        return pfad
+    return None
 
 
 def sicherung():
@@ -144,6 +163,12 @@ def main(wirklich, echt=True):
         if protokoll not in dienste:
             print("%-44s uebersprungen: kein Dienst '%s' in libaccounts"
                   % (name, protokoll))
+            continue
+        kaputt = anbieter_kaputt(protokoll)
+        if kaputt:
+            print("%-44s uebersprungen: %s ist kein gueltiges XML "
+                  "(Kontakte/Telefon wuerden abstuerzen) -- erst reparieren"
+                  % (name, kaputt))
             continue
         # Eine Zeile desselben Anbieters, die ins Leere zeigt? Dann die.
         waise = None
